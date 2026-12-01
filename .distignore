@@ -12,6 +12,7 @@
 .stylelintignore
 .distignore
 .gitignore
+.DS_Store
 LICENSE
 nvm.sh
 phpcs.xml.dist
@@ -21,3 +22,4 @@ composer.json
 composer.lock
 CLAUDE.md
 ROADMAP.md
+README.md

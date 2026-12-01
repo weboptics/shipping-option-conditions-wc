@@ -2,14 +2,14 @@
 
 ---
 
-## v1.2.2 — Cart Total Condition *(Free)*
+## v1.2.2 — Cart Total Condition *(Free)* ✅ Done
 
 - Show/hide a shipping method when cart total is above or below a set threshold
 - Admin UI: min/max amount fields per shipping method instance
 
 ---
 
-## v1.2.3 — Product Category Condition *(Free)*
+## v1.2.3 — Product Category Condition *(Free)* ✅ Done
 
 - Show/hide a shipping method when the cart contains items from specific product categories
 - Admin UI: multi-select category picker per shipping method instance

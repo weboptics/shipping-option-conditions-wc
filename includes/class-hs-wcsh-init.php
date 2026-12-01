@@ -2,8 +2,12 @@
 /**
  * Main init class.
  *
- * @package 1.2.2
+ * @package 1.2.3
  */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
 
 /**
  * Hide shipping rates when free shipping is available main classes.
@@ -19,6 +23,7 @@ class HS_WCSH_Init {
 			// @codingStandardsIgnoreEnd
 			add_filter( 'woocommerce_package_rates', array( $this, 'hide_shipping_when_free_is_available' ), 100 );
 			add_filter( 'woocommerce_package_rates', array( $this, 'hide_shipping_by_cart_total' ), 101 );
+			add_filter( 'woocommerce_package_rates', array( $this, 'hide_shipping_by_product_category' ), 102 );
 			add_action( 'woocommerce_init', array( $this, 'shipping_instance_form_fields_filters' ) );
 		}
 		add_action( 'admin_notices', array( $this, 'custom_plugin_activation_notice' ) );
@@ -170,6 +175,49 @@ class HS_WCSH_Init {
 		return $settings;
 	}
 	/**
+	 * Adds our "Cart Total" / "Product Category" choices to the method's
+	 * "Condition" selector, revealing the matching fields via JS so the
+	 * modal doesn't bunch up. If the method doesn't already define a
+	 * "condition" field (e.g. Flat Rate, Local Pickup), one is created here.
+	 * If it already does (e.g. the Conditional Shipping Class method's own
+	 * "By State/County" selector), our choices are merged into it instead
+	 * of adding a second, duplicate field. The Show/Hide - Override field
+	 * is intentionally not gated by this and always stays visible.
+	 *
+	 * @param array $settings woo field settings.
+	 * @return array
+	 */
+	public function shipping_instance_form_add_condition_type_field( $settings ) {
+		$our_options = array(
+			'cart_total'       => __( 'Cart Total', 'shipping-option-conditions-wc' ),
+			'product_category' => __( 'Product Category', 'shipping-option-conditions-wc' ),
+		);
+
+		if ( isset( $settings['condition'] ) ) {
+			$settings['condition']['options'] = array_merge(
+				isset( $settings['condition']['options'] ) ? $settings['condition']['options'] : array(),
+				$our_options
+			);
+			$settings['condition']['class'] = trim( ( isset( $settings['condition']['class'] ) ? $settings['condition']['class'] : '' ) . ' woo-condition-type-select' );
+		} else {
+			$settings['condition'] = array(
+				'title'       => __( 'Condition', 'shipping-option-conditions-wc' ),
+				'type'        => 'select',
+				'class'       => 'woo-condition-type-select',
+				'description' => __( 'Choose what this shipping method\'s visibility should be conditioned on.', 'shipping-option-conditions-wc' ),
+				'desc_tip'    => true,
+				'default'     => '',
+				'options'     => array_merge(
+					array( '' => __( 'No condition', 'shipping-option-conditions-wc' ) ),
+					$our_options
+				),
+			);
+		}
+
+		return $settings;
+	}
+
+	/**
 	 * Cart total min/max fields added to every shipping method instance.
 	 *
 	 * @param array $settings woo field settings.
@@ -179,6 +227,7 @@ class HS_WCSH_Init {
 		$settings['woo_cart_min_total'] = array(
 			'title'       => __( 'Min Cart Total', 'shipping-option-conditions-wc' ),
 			'type'        => 'price',
+			'class'       => 'woo-conditional-field woo-condition-group-cart_total',
 			'description' => __( 'Only show this method when the cart subtotal is at least this amount. Leave blank for no minimum.', 'shipping-option-conditions-wc' ),
 			'desc_tip'    => true,
 			'default'     => '',
@@ -187,6 +236,7 @@ class HS_WCSH_Init {
 		$settings['woo_cart_max_total'] = array(
 			'title'       => __( 'Max Cart Total', 'shipping-option-conditions-wc' ),
 			'type'        => 'price',
+			'class'       => 'woo-conditional-field woo-condition-group-cart_total',
 			'description' => __( 'Only show this method when the cart subtotal is at most this amount. Leave blank for no maximum.', 'shipping-option-conditions-wc' ),
 			'desc_tip'    => true,
 			'default'     => '',
@@ -210,14 +260,124 @@ class HS_WCSH_Init {
 
 		foreach ( $rates as $rate_id => $rate ) {
 			$settings = get_option( 'woocommerce_' . $rate->method_id . '_' . $rate->instance_id . '_settings' );
-			$min      = isset( $settings['woo_cart_min_total'] ) ? $settings['woo_cart_min_total'] : '';
-			$max      = isset( $settings['woo_cart_max_total'] ) ? $settings['woo_cart_max_total'] : '';
+
+			if ( ! isset( $settings['condition'] ) || 'cart_total' !== $settings['condition'] ) {
+				continue;
+			}
+
+			$min = isset( $settings['woo_cart_min_total'] ) ? $settings['woo_cart_min_total'] : '';
+			$max = isset( $settings['woo_cart_max_total'] ) ? $settings['woo_cart_max_total'] : '';
 
 			if ( '' !== $min && $cart_total < floatval( $min ) ) {
 				unset( $rates[ $rate_id ] );
 				continue;
 			}
 			if ( '' !== $max && $cart_total > floatval( $max ) ) {
+				unset( $rates[ $rate_id ] );
+			}
+		}
+
+		return $rates;
+	}
+
+	/**
+	 * Product category condition fields added to every shipping method instance.
+	 *
+	 * @param array $settings woo field settings.
+	 * @return array
+	 */
+	public function shipping_instance_form_add_category_fields( $settings ) {
+		$category_options = array();
+		$product_cats      = get_terms(
+			array(
+				'taxonomy'   => 'product_cat',
+				'hide_empty' => false,
+			)
+		);
+		if ( ! is_wp_error( $product_cats ) ) {
+			foreach ( $product_cats as $product_cat ) {
+				$category_options[ $product_cat->term_id ] = $product_cat->name;
+			}
+		}
+
+		$settings['woo_category_condition'] = array(
+			'title'       => __( 'Product Category Condition', 'shipping-option-conditions-wc' ),
+			'type'        => 'select',
+			'class'       => 'woo-conditional-field woo-condition-group-product_category',
+			'description' => __( 'Show or hide this shipping method based on the product categories in the cart.', 'shipping-option-conditions-wc' ),
+			'desc_tip'    => true,
+			'default'     => '',
+			'options'     => array(
+				''               => __( 'No condition', 'shipping-option-conditions-wc' ),
+				'show_if_in_cart' => __( 'Show only if cart contains these categories', 'shipping-option-conditions-wc' ),
+				'hide_if_in_cart' => __( 'Hide if cart contains these categories', 'shipping-option-conditions-wc' ),
+			),
+		);
+		$settings['woo_categories'] = array(
+			'title'             => __( 'Product Categories', 'shipping-option-conditions-wc' ),
+			'type'              => 'multiselect',
+			'class'             => 'wc-enhanced-select woo-conditional-field woo-condition-group-product_category',
+			'css'               => 'width: 400px;',
+			'description'       => __( 'Select the product categories this condition applies to.', 'shipping-option-conditions-wc' ),
+			'desc_tip'          => true,
+			'default'           => array(),
+			'options'           => $category_options,
+			'custom_attributes' => array(
+				'data-placeholder' => __( 'Select categories', 'shipping-option-conditions-wc' ),
+			),
+		);
+
+		return $settings;
+	}
+
+	/**
+	 * Hide shipping methods that don't meet their product category condition.
+	 *
+	 * @param array $rates Array of rates found for the package.
+	 * @return array
+	 */
+	public function hide_shipping_by_product_category( $rates ) {
+		if ( ! WC()->cart ) {
+			return $rates;
+		}
+
+		$cart_category_ids = array();
+		foreach ( WC()->cart->get_cart() as $cart_item ) {
+			if ( empty( $cart_item['product_id'] ) ) {
+				continue;
+			}
+			$terms = get_the_terms( $cart_item['product_id'], 'product_cat' );
+			if ( $terms && ! is_wp_error( $terms ) ) {
+				foreach ( $terms as $term ) {
+					$cart_category_ids[] = $term->term_id;
+				}
+			}
+		}
+		$cart_category_ids = array_unique( $cart_category_ids );
+
+		foreach ( $rates as $rate_id => $rate ) {
+			$settings = get_option( 'woocommerce_' . $rate->method_id . '_' . $rate->instance_id . '_settings' );
+
+			if ( ! isset( $settings['condition'] ) || 'product_category' !== $settings['condition'] ) {
+				continue;
+			}
+
+			$condition = isset( $settings['woo_category_condition'] ) ? $settings['woo_category_condition'] : '';
+
+			if ( '' === $condition ) {
+				continue;
+			}
+
+			$configured_categories = isset( $settings['woo_categories'] ) && is_array( $settings['woo_categories'] ) ? array_map( 'absint', $settings['woo_categories'] ) : array();
+			if ( empty( $configured_categories ) ) {
+				continue;
+			}
+
+			$has_match = (bool) array_intersect( $configured_categories, $cart_category_ids );
+
+			if ( 'show_if_in_cart' === $condition && ! $has_match ) {
+				unset( $rates[ $rate_id ] );
+			} elseif ( 'hide_if_in_cart' === $condition && $has_match ) {
 				unset( $rates[ $rate_id ] );
 			}
 		}
@@ -234,12 +394,17 @@ class HS_WCSH_Init {
 		$shipping_methods = WC()->shipping->get_shipping_methods();
 
 		foreach ( $shipping_methods as $shipping_method ) {
+			// Condition + its condition-specific fields are grouped together first...
+			add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_condition_type_field' ) );
+			add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_cart_total_fields' ) );
+			add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_category_fields' ) );
+
+			// ...and Show/Hide (- Override) always renders last, after every condition field.
 			if ( 'free_shipping' === $shipping_method->id ) {
 				add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_extra_fields_free' ) );
 			} else {
 				add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_extra_fields_others' ) );
 			}
-			add_filter( 'woocommerce_shipping_instance_form_fields_' . $shipping_method->id, array( $this, 'shipping_instance_form_add_cart_total_fields' ) );
 		}
 	}
 
@@ -293,9 +458,12 @@ class HS_WCSH_Init {
 	 */
 	public function save_plugin_woocommerce_tab_data() {
 
+		// WooCommerce's own settings-save flow already verifies this nonce before
+		// firing 'woocommerce_settings_save_shipping'; checked again here explicitly.
+		check_admin_referer( 'woocommerce-settings' );
+
 		if ( isset( $_POST['zone_data'] ) && is_array( $_POST['zone_data'] ) ) {
-			$zone_data =  wp_unslash( $_POST['zone_data'] ) ; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			var_dump($zone_data);
+			$zone_data = wp_unslash( $_POST['zone_data'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			foreach ( $zone_data as $zone_id => $zone_values ) {
 				foreach ( $zone_values as $region_code => $value ) {
 					// Update the value in the database, using a unique key for the zone and region.
@@ -375,6 +543,16 @@ class HS_WCSH_Init {
 			.wc-modal-shipping-method-settings fieldset:has(.woocommerce-free-shipping-woo-show-hide){
 				display:block !important;
 			}
+			/*
+			 * WooCommerce strips the <table>/<tr> markup the Settings API renders and flattens
+			 * each row's <label> and <fieldset> into plain siblings inside the shipping method
+			 * modal, so these condition fields have to be targeted (and paired with their label)
+			 * individually rather than by row.
+			 */
+			fieldset:has(.woo-conditional-field),
+			label:has(+ fieldset .woo-conditional-field) {
+				display: none;
+			}
 		</style>
 		<script>
 			jQuery(document).ready(function(){
@@ -384,6 +562,44 @@ class HS_WCSH_Init {
 					jQuery('#shipping_city').change(function(){
 						jQuery('body').trigger('update_checkout');
 					});
+
+					function hswcshSyncConditionFields( $context ) {
+						$context.find( '.woo-condition-type-select' ).each( function () {
+							var $select = jQuery( this );
+							var value   = $select.val();
+
+							// Scope to fieldsets belonging to the same settings panel as this select.
+							var $fieldsets = $select.closest( '.wc-shipping-zone-method-fields, .wc-modal-shipping-method-settings, form' )
+								.find( 'fieldset' )
+								.filter( function () {
+									return jQuery( this ).find( '.woo-conditional-field' ).length > 0;
+								} );
+
+							$fieldsets.each( function () {
+								var $fieldset = jQuery( this );
+								var $label    = $fieldset.prev( 'label' );
+								var matches   = $fieldset.find( '.woo-condition-group-' + value ).length > 0;
+
+								$fieldset.toggle( matches );
+								$label.toggle( matches );
+							} );
+						} );
+					}
+
+					hswcshSyncConditionFields( jQuery( document ) );
+
+					// Shipping method settings load into a Backbone modal via AJAX, so re-sync every time one opens.
+					jQuery( document.body ).on( 'wc_backbone_modal_loaded', function () {
+						hswcshSyncConditionFields( jQuery( document ) );
+
+						// WooCommerce only auto-inits select2 on page load; re-trigger it so
+						// our Product Categories multiselect gets enhanced inside the modal too.
+						jQuery( document.body ).trigger( 'wc-enhanced-select-init' );
+					} );
+
+					jQuery( document ).on( 'change', '.woo-condition-type-select', function () {
+						hswcshSyncConditionFields( jQuery( this ).closest( '.wc-shipping-zone-method-fields, .wc-modal-shipping-method-settings, form' ) );
+					} );
 				})
 		</script>
 		<?php

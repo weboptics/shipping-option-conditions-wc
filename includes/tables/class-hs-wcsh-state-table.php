@@ -4,6 +4,11 @@
  *
  * @package 1.2.1
  */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 // This must be here to be available for the class to extend it.
 // It is critical to load these files before the class definition.
 if ( ! class_exists( 'WP_List_Table' ) ) {
@@ -97,7 +102,7 @@ if ( ! class_exists( 'HS_WCSH_State_Table' ) ) {
 				$saved_value               = get_option( 'conditional_shipping_option_' . $this->zone_id . '_' . $code, '' );
 				$data[ $i ]['zone_name']   = $code;
 				$data[ $i ]['zone_code']   = $name;
-				$data[ $i ]['zone_amount'] = '<input type="number" value="' . $saved_value . '" name="zone_data[' . $this->zone_id . '][' . $code . ']"> ' . $selected_currency;
+				$data[ $i ]['zone_amount'] = '<input type="number" value="' . esc_attr( $saved_value ) . '" name="zone_data[' . esc_attr( $this->zone_id ) . '][' . esc_attr( $code ) . ']"> ' . esc_html( $selected_currency );
 				$i++;
 			}
 
@@ -131,7 +136,7 @@ if ( ! class_exists( 'HS_WCSH_State_Table' ) ) {
 				case 'zone_amount':
 					return $item[ $column_name ];
 				default:
-					return print_r( $item, true );
+					return '';
 			}
 		}
 

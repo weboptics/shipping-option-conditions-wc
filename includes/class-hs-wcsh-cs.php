@@ -5,6 +5,10 @@
  * @package 1.2.0
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
 if ( ! class_exists( 'HS_WCSH_CS' ) ) {
 
 	/**
@@ -13,6 +17,27 @@ if ( ! class_exists( 'HS_WCSH_CS' ) ) {
 	 * @package 1.2.0
 	 */
 	class HS_WCSH_CS extends WC_Shipping_Method {
+		/**
+		 * Shipping method description.
+		 *
+		 * @var string
+		 */
+		public $description;
+
+		/**
+		 * Selected condition type for this instance.
+		 *
+		 * @var string
+		 */
+		public $condition;
+
+		/**
+		 * Whether to fall back to city-name-based weight when matching.
+		 *
+		 * @var string
+		 */
+		public $city_name_weight_fallback;
+
 		/**
 		 * Constructor for your shipping class
 		 *
@@ -85,6 +110,14 @@ if ( ! class_exists( 'HS_WCSH_CS' ) ) {
 						// 'comming_soon' => 'Coming Soon',
 					),
 				),
+				'cost'      => array(
+					'title'       => __( 'Cost', 'shipping-option-conditions-wc' ),
+					'type'        => 'price',
+					'class'       => 'woo-conditional-field woo-condition-group-cart_total woo-condition-group-product_category',
+					'description' => __( 'Cost used when the Condition is not "By State/County" (e.g. Cart Total, Product Category). Leave blank for free.', 'shipping-option-conditions-wc' ),
+					'desc_tip'    => true,
+					'default'     => '',
+				),
 			);
 
 		}
@@ -112,6 +145,16 @@ if ( ! class_exists( 'HS_WCSH_CS' ) ) {
 				);
 
 				// Register the shipping rate.
+				$this->add_rate( $rate );
+			} else {
+				// Other conditions (Cart Total, Product Category, ...) are enforced after the
+				// rate is produced, via the woocommerce_package_rates filters in HS_WCSH_Init.
+				$rate = array(
+					'label'    => $this->title,
+					'cost'     => $this->get_option( 'cost', 0 ),
+					'calc_tax' => 'per_item',
+				);
+
 				$this->add_rate( $rate );
 			}
 		}

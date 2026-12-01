@@ -53,3 +53,6 @@
 
 = 1.2.2 =
 * Added Cart Total Condition — set a minimum and/or maximum cart subtotal per shipping method. Methods outside the defined range are automatically hidden at checkout.
+
+= 1.2.3 =
+* Added Product Category Condition — show or hide a shipping method based on whether the cart contains items from selected product categories.
